@@ -33,6 +33,16 @@ export const walk: WalkFn = (node, source, file) => {
     return { kind: "text", value: v, file, line: node.loc?.start.line ?? 0 };
   }
   if (t.isJSXExpressionContainer(node)) return walk(node.expression, source, file);
+  // `children` / `props.children` at a render position is the children slot.
+  if (
+    (t.isIdentifier(node) && node.name === "children") ||
+    (t.isMemberExpression(node) &&
+      !node.computed &&
+      t.isIdentifier(node.property) &&
+      node.property.name === "children")
+  ) {
+    return { kind: "slot", name: "children", file, line: node.loc?.start.line ?? 0 };
+  }
   if (t.isJSXSpreadChild(node)) {
     return {
       kind: "spread",
