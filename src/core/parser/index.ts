@@ -80,6 +80,11 @@ function collectDeclLines(body: Statement[]): Map<string, number> {
     }
   };
 
+  // Export-list specifiers (`export { A, B as C }`) resolved after the body walk
+  // so they point at the LOCAL declaration line instead of the export statement.
+  const pendingSpecs: Array<{ exported: string; local: string; fallback: number }> = [];
+  let pendingDefaultRef: string | null = null;
+
   const recordNamedExport = (node: ExportNamedDeclaration): void => {
     const inner = node.declaration;
     if (inner) {
@@ -93,7 +98,12 @@ function collectDeclLines(body: Statement[]): Map<string, number> {
       // `exported` is Identifier | StringLiteral; only Identifier has `.name`.
       if (exported.type !== "Identifier") continue;
       const line = exported.loc?.start.line ?? spec.loc?.start.line;
-      if (line !== undefined) out.set(exported.name, line);
+      if (line === undefined) continue;
+      if (!node.source && spec.local.type === "Identifier") {
+        pendingSpecs.push({ exported: exported.name, local: spec.local.name, fallback: line });
+      } else {
+        out.set(exported.name, line);
+      }
     }
   };
 
@@ -103,6 +113,14 @@ function collectDeclLines(body: Statement[]): Map<string, number> {
     // defaults are intentionally skipped (D-03 fallback covers them).
     if (inner.type === "FunctionDeclaration" && inner.id) recordFunction(inner);
     else if (inner.type === "ClassDeclaration" && inner.id) recordClass(inner);
+
+    // The "default" entry lets default imports resolve to a declaration line.
+    if (inner.type === "Identifier") {
+      pendingDefaultRef = inner.name; // `export default Foo` -> Foo's declaration line
+    } else {
+      const line = inner.loc?.start.line ?? node.loc?.start.line;
+      if (line !== undefined) out.set("default", line);
+    }
   };
 
   for (const stmt of body) {
@@ -126,6 +144,14 @@ function collectDeclLines(body: Statement[]): Map<string, number> {
         // Skip imports, type-only statements, expression statements, etc.
         break;
     }
+  }
+
+  for (const { exported, local, fallback } of pendingSpecs) {
+    out.set(exported, out.get(local) ?? fallback);
+  }
+  if (pendingDefaultRef !== null) {
+    const line = out.get(pendingDefaultRef);
+    if (line !== undefined) out.set("default", line);
   }
 
   return out;

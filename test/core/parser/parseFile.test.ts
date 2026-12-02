@@ -114,12 +114,12 @@ describe("POLISH-03 D-01 parseFile.declLines", () => {
     expect(outerLine).toBe(19);
   });
 
-  it("does NOT record anonymous default exports", () => {
+  it("records anonymous default exports under the 'default' key (v0.2.2: default imports resolve)", () => {
     const ctx = makeCtx();
     const r = parseFile(ctx, path.join(FIX, "decl-lines.tsx"));
     if (r.kind !== "ok") throw new Error("expected ok");
-    // Anonymous `export default () => null` has no binding name to record.
-    expect(r.declLines.has("default")).toBe(false);
+    // Anonymous `export default () => null` has no binding name; recorded as "default".
+    expect(r.declLines.get("default")).toBe(21);
   });
 
   it("declLines is present on the ok variant for the baseline fixture", () => {
