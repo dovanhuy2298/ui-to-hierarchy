@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (in-process contract test harness)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] A component in a `"use client"` file shows the client marker in markdown and in JSON
 - [ ] A component in a `"use server"` file shows the server marker in both formats

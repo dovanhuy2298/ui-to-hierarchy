@@ -1,4 +1,4 @@
-Status: ready-for-agent
+Status: resolved
 
 # v0.2.2 — Accuracy fixes for the Next.js App Router tree
 

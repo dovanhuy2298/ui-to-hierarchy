@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 (default exports and declaration lines)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] A `forwardRef` component declared and exported later is found by name with the correct declaration line
 - [ ] A `memo` component is found by name with the correct declaration line

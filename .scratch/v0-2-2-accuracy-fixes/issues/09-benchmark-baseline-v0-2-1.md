@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] About 10 tasks defined, each with the correct file and line as the expected answer
 - [ ] A way to re-run the benchmark against any built version of the tool

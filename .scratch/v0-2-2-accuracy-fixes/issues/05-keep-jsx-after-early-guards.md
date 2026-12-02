@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (in-process contract test harness)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] A page with a leading not-found guard shows both the guard conditional and the full JSX after it
 - [ ] A page with a leading redirect guard behaves the same way

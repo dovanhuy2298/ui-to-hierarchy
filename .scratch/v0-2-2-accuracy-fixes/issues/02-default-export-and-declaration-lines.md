@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (in-process contract test harness)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Default-imported components resolve to the correct file and declaration line (inline default, reference-to-local default)
 - [ ] A function declared then exported in an export list reports its declaration line; several components exported from one file each report their own line
