@@ -23,6 +23,7 @@ import * as t from "@babel/types";
 import { parseExpression } from "@babel/parser";
 import { traverse } from "./babel-shim.js";
 import { toForwardSlash } from "./paths.js";
+import { parseFile } from "./parser/index.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Style sidecar types (D-12, D-13)
@@ -270,6 +271,17 @@ function renderNodeToTreeNode(
 // `<Layout><Page/></Layout>`); their file:line still belongs to the consumer.
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Leading "use client" / "use server" directive of a file, if any. */
+function fileDirective(
+  ctx: ParseContext,
+  absPath: string,
+): "use client" | "use server" | undefined {
+  const parsed = parseFile(ctx, absPath);
+  if (parsed.kind !== "ok") return undefined;
+  const v = parsed.ast.program.directives[0]?.value.value;
+  return v === "use client" || v === "use server" ? v : undefined;
+}
+
 function resolveComponentCallsites(
   tree: TreeNode,
   bindings: Map<string, ImportBinding>,
@@ -299,11 +311,13 @@ function resolveComponentCallsites(
         return { ...tree, children: newChildren };
       }
       if (result.ok && result.kind === "local") {
+        const directive = fileDirective(ctx, result.absolutePath);
         return {
           ...tree,
           children: newChildren,
           file: toForwardSlash(result.absolutePath),
           line: result.line,
+          ...(directive ? { directive } : {}),
         };
       }
       if (!result.ok) {
@@ -876,6 +890,8 @@ export class Analyzer {
         line: def.line,
       };
       if (def.runtime === "client") base.layoutHint = "client";
+      const directive = fileDirective(this.ctx, absFile);
+      if (directive) base.directive = directive;
       return base;
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
