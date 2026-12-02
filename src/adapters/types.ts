@@ -298,6 +298,10 @@ export interface RouteMatch {
   entries: string[];
   params: Record<string, string | string[]>;
   slots: Record<string, string[]>;
+  /** Ambiguity notes (several equally plausible candidates); only set when non-empty. */
+  warnings?: string[];
+  /** Nearby route patterns on a non-match; only set when non-empty. */
+  nearest?: string[];
 }
 
 // ──────────────────────────────────────────────────────────────────
