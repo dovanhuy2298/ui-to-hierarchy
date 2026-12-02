@@ -24,7 +24,6 @@ import { parseExpression } from "@babel/parser";
 import { traverse } from "./babel-shim.js";
 import { parseFile } from "./parser/index.js";
 import { toForwardSlash } from "./paths.js";
-import { parseFile } from "./parser/index.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Style sidecar types (D-12, D-13)
