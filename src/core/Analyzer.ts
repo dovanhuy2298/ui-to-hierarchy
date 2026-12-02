@@ -689,6 +689,12 @@ export class Analyzer {
    */
   private readonly routeTreeCache = new Map<string, { tree: TreeNode; matched: boolean; nearest?: string[] }>();
 
+  /** Warnings produced while building each route's tree (scopes project-wide queries). */
+  private readonly routeWarnings = new Map<string, string[]>();
+
+  /** Route of each union tree returned by buildUnionIR, index-aligned. */
+  private unionRoutes: string[] = [];
+
   constructor(opts: { root: string; adapter: FrameworkAdapter }) {
     this.root = opts.root;
     this.adapter = opts.adapter;
@@ -868,6 +874,16 @@ export class Analyzer {
   private async getOrBuildRouteTree(route: string): Promise<{ tree: TreeNode; matched: boolean; nearest?: string[] }> {
     const cached = this.routeTreeCache.get(route);
     if (cached) return cached;
+    const before = this.ctx.warnings.length;
+    try {
+      return await this.buildRouteTreeUncached(route);
+    } finally {
+      // Warnings emitted while building this route belong to this route.
+      this.routeWarnings.set(route, this.ctx.warnings.slice(before));
+    }
+  }
+
+  private async buildRouteTreeUncached(route: string): Promise<{ tree: TreeNode; matched: boolean; nearest?: string[] }> {
 
     let rm: RouteMatch;
     try {
@@ -912,13 +928,35 @@ export class Analyzer {
 
     const routes = deriveRoutesFromEntries(entries, this.root);
     const trees: TreeNode[] = [];
+    this.unionRoutes = [];
 
     for (const route of routes) {
       const { tree, matched } = await this.getOrBuildRouteTree(route);
-      if (matched) trees.push(tree);
+      if (matched) {
+        trees.push(tree);
+        this.unionRoutes.push(route);
+      }
     }
 
     return trees;
+  }
+
+  /**
+   * Warnings for a project-wide query: those raised outside any route build
+   * (e.g. discovery errors) plus those raised while building routes that
+   * contributed a match. Warnings about unrelated routes are left out.
+   */
+  private scopedWarnings(relevantRouteIdx: Iterable<number>): string[] {
+    const perRoute = new Set<string>();
+    for (const ws of this.routeWarnings.values()) for (const w of ws) perRoute.add(w);
+    const out: string[] = this.ctx.warnings.filter((w) => !perRoute.has(w));
+    for (const i of relevantRouteIdx) {
+      const route = this.unionRoutes[i];
+      for (const w of (route !== undefined ? this.routeWarnings.get(route) : undefined) ?? []) {
+        if (!out.includes(w)) out.push(w);
+      }
+    }
+    return out;
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -967,10 +1005,12 @@ export class Analyzer {
       const unionTrees = await this.buildUnionIR();
       const pred = (n: TreeNode) => n.kind === "component" && n.name === args.component;
       const matchResults: TreeNode[] = [];
+      const hitRoutes = new Set<number>();
 
-      for (const routeTree of unionTrees) {
+      for (const [routeIdx, routeTree] of unionTrees.entries()) {
         const pairs: Array<{ ancestors: TreeNode[]; match: TreeNode }> = [];
         collectWithAncestors(routeTree, [], pred, pairs);
+        if (pairs.length > 0) hitRoutes.add(routeIdx);
 
         for (const { ancestors, match } of pairs) {
           if (args.scope === "down") {
@@ -995,11 +1035,11 @@ export class Analyzer {
       if (matchResults.length === 0) {
         return {
           tree: buildFragmentRoot([]),
-          warnings: [...this.ctx.warnings, `component not found: ${args.component}`],
+          warnings: [...this.scopedWarnings([]), `component not found: ${args.component}`],
         };
       }
 
-      return { tree: buildFragmentRoot(matchResults), warnings: [...this.ctx.warnings] };
+      return { tree: buildFragmentRoot(matchResults), warnings: this.scopedWarnings(hitRoutes) };
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       this.ctx.warnings.push(`focusOn error: ${message}`);
@@ -1019,13 +1059,15 @@ export class Analyzer {
       const queryLower = args.query.toLowerCase();
       const matchNodes: TreeNode[] = [];
       const allTextNodes: Array<{ value: string; file: string; line: number }> = [];
+      const hitRoutes = new Set<number>();
 
-      for (const routeTree of unionTrees) {
+      for (const [routeIdx, routeTree] of unionTrees.entries()) {
         walkTree(routeTree, (n) => {
           if (n.kind === "text") {
             allTextNodes.push({ value: n.value, file: n.file, line: n.line });
             if (n.value.toLowerCase().includes(queryLower)) {
               matchNodes.push(n);
+              hitRoutes.add(routeIdx);
             }
           }
           // DEBUG #3 — also match against literal-string attribute values on
@@ -1037,6 +1079,7 @@ export class Analyzer {
               allTextNodes.push({ value: attr.value, file: n.file, line: n.line });
               if (attr.value.toLowerCase().includes(queryLower)) {
                 matchNodes.push(n);
+                hitRoutes.add(routeIdx);
                 break; // one match per node — avoid duplicate pushes if multiple attrs match
               }
             }
@@ -1045,11 +1088,11 @@ export class Analyzer {
       }
 
       if (matchNodes.length > 0) {
-        return { tree: buildFragmentRoot(matchNodes), warnings: [...this.ctx.warnings] };
+        return { tree: buildFragmentRoot(matchNodes), warnings: this.scopedWarnings(hitRoutes) };
       }
 
       // Levenshtein fallback (D-03)
-      const warnings = [...this.ctx.warnings];
+      const warnings = this.scopedWarnings([]);
       const candidates: Array<{ dist: number; value: string; file: string; line: number }> = [];
       for (const { value, file, line } of allTextNodes) {
         const dist = levenshtein(queryLower, value.toLowerCase());
@@ -1094,14 +1137,15 @@ export class Analyzer {
       }
 
       if (matchKeys.size === 0) {
-        return { tree: buildFragmentRoot([]), warnings: [...this.ctx.warnings] };
+        return { tree: buildFragmentRoot([]), warnings: this.scopedWarnings([]) };
       }
 
       // Locate matching TreeNodes in union IR by composite key
       const seenKeys = new Set<string>();
       const matchNodes: TreeNode[] = [];
 
-      for (const routeTree of unionTrees) {
+      const hitRoutes = new Set<number>();
+      for (const [routeIdx, routeTree] of unionTrees.entries()) {
         walkTree(routeTree, (n) => {
           if (n.kind !== "element" && n.kind !== "component") return;
           const tag = n.kind === "element" ? n.tag : n.name;
@@ -1110,10 +1154,11 @@ export class Analyzer {
             seenKeys.add(nodeKey);
             matchNodes.push(n);
           }
+          if (matchKeys.has(nodeKey)) hitRoutes.add(routeIdx);
         });
       }
 
-      return { tree: buildFragmentRoot(matchNodes), warnings: [...this.ctx.warnings] };
+      return { tree: buildFragmentRoot(matchNodes), warnings: this.scopedWarnings(hitRoutes) };
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       this.ctx.warnings.push(`findByStyle error: ${message}`);
