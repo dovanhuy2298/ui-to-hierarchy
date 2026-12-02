@@ -151,6 +151,9 @@ function doResolve(
     ClassDeclaration(p: { node: t.ClassDeclaration }) {
       if (p.node.id?.name === importedName) foundLocal = true;
     },
+    ExportDefaultDeclaration() {
+      if (importedName === "default") foundLocal = true;
+    },
     ImportDeclaration(p: { node: t.ImportDeclaration }) {
       const src = p.node.source.value;
       for (const spec of p.node.specifiers) {

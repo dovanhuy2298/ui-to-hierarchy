@@ -22,6 +22,7 @@ import type { TreeNode } from "../ir/schema.js";
 import * as t from "@babel/types";
 import { parseExpression } from "@babel/parser";
 import { traverse } from "./babel-shim.js";
+import { parseFile } from "./parser/index.js";
 import { toForwardSlash } from "./paths.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -284,8 +285,13 @@ function resolveComponentCallsites(
       );
       const binding = bindings.get(tree.name);
       if (!binding) {
-        // Locally declared, namespaced import (Ns.Foo), or unknown — leave file unchanged.
-        return { ...tree, children: newChildren };
+        // Locally declared, namespaced import (Ns.Foo), or unknown — leave file unchanged,
+        // but report a locally declared component at its declaration, not its call site.
+        const parsed = parseFile(ctx, fromFile);
+        const declLine = parsed.kind === "ok" ? parsed.declLines.get(tree.name) : undefined;
+        return declLine !== undefined
+          ? { ...tree, children: newChildren, line: declLine }
+          : { ...tree, children: newChildren };
       }
       let result;
       try {
@@ -853,15 +859,15 @@ export class Analyzer {
         // Walks the body tree and overrides file/line on every kind:"component"
         // node whose tag resolves locally via tsconfig paths + barrel chase.
         const bindings = collectImportBindings(cachedParse.ast);
-        if (bindings.size > 0) {
-          bodyTree = resolveComponentCallsites(
-            bodyTree,
-            bindings,
-            absFile,
-            this.adapter,
-            this.ctx,
-          );
-        }
+        // Always runs (even with no imports): locally declared components still
+        // need their declaration line instead of the call-site line.
+        bodyTree = resolveComponentCallsites(
+          bodyTree,
+          bindings,
+          absFile,
+          this.adapter,
+          this.ctx,
+        );
       }
 
       // Wrap in a kind:"component" node. Preserve fragment wrappers in the IR
