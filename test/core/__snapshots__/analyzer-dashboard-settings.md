@@ -9,4 +9,4 @@
                         └── <SettingsPage> @ app/(group)/dashboard/settings/page.tsx:4
                             └── main @ app/(group)/dashboard/settings/page.tsx:6
                                 ├── <Card title="settings"> @ app/components/Card.tsx:1
-                                └── <SubmitButton> @ app/components/SubmitButton.tsx:3
+                                └── <SubmitButton> client @ app/components/SubmitButton.tsx:3

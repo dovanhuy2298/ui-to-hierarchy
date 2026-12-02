@@ -687,7 +687,7 @@ export class Analyzer {
   /**
    * Within-call route tree cache (Claude's Discretion — ARCH-02 allows within-call memoization).
    */
-  private readonly routeTreeCache = new Map<string, { tree: TreeNode; matched: boolean }>();
+  private readonly routeTreeCache = new Map<string, { tree: TreeNode; matched: boolean; nearest?: string[] }>();
 
   constructor(opts: { root: string; adapter: FrameworkAdapter }) {
     this.root = opts.root;
@@ -865,7 +865,7 @@ export class Analyzer {
   /**
    * Get or build (and cache within-call) the full tree for a route.
    */
-  private async getOrBuildRouteTree(route: string): Promise<{ tree: TreeNode; matched: boolean }> {
+  private async getOrBuildRouteTree(route: string): Promise<{ tree: TreeNode; matched: boolean; nearest?: string[] }> {
     const cached = this.routeTreeCache.get(route);
     if (cached) return cached;
 
@@ -880,8 +880,12 @@ export class Analyzer {
       return result;
     }
 
+    for (const w of rm.warnings ?? []) {
+      if (!this.ctx.warnings.includes(w)) this.ctx.warnings.push(w);
+    }
+
     if (!rm.matched) {
-      const result = { tree: buildFragmentRoot([]), matched: false };
+      const result = { tree: buildFragmentRoot([]), matched: false, nearest: rm.nearest };
       this.routeTreeCache.set(route, result);
       return result;
     }
@@ -928,12 +932,16 @@ export class Analyzer {
    */
   async getFullHierarchy(args: { route: string }): Promise<{ tree: TreeNode; warnings: string[] }> {
     try {
-      const { tree, matched } = await this.getOrBuildRouteTree(args.route);
+      const { tree, matched, nearest } = await this.getOrBuildRouteTree(args.route);
       if (!matched) {
         const warns = [...this.ctx.warnings];
         const expected = `route not matched: ${args.route}`;
-        if (!warns.includes(expected)) {
-          warns.push(expected);
+        if (!warns.some((w) => w.startsWith(expected))) {
+          warns.push(
+            nearest && nearest.length > 0
+              ? `${expected} (nearest routes: ${nearest.join(", ")})`
+              : expected,
+          );
         }
         return { tree: buildFragmentRoot([]), warnings: warns };
       }

@@ -3,7 +3,7 @@
     └── body @ <root>/app/layout.tsx:4
         └── <DocsLayout> @ <root>/app/docs/layout.tsx:9
             └── div className="docs" @ <root>/app/docs/layout.tsx:11
-                ├── <Sidebar> @ <root>/app/docs/layout.tsx:12
+                ├── <Sidebar> @ <root>/app/docs/layout.tsx:1
                 └── article @ <root>/app/docs/layout.tsx:13
                     ├── h1 @ <root>/app/docs/layout.tsx:14
                     │   └── "Docs" @ <root>/app/docs/layout.tsx:14

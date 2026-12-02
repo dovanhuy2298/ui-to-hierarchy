@@ -207,6 +207,7 @@ interface WalkOk {
   entries: string[];
   params: Record<string, string | string[]>;
   slots: Record<string, string[]>;
+  warnings?: string[];
 }
 type WalkResult = WalkOk | { ok: false };
 
@@ -259,6 +260,19 @@ function walk(
       entries.push(node.files.page);
       return { ok: true, entries, params, slots };
     }
+    // A page inside a transparent route group at this URL position (e.g.
+    // `app/(marketing)/page.tsx` for `/`). Groups contribute no segment.
+    const grouped: WalkOk[] = [];
+    for (const { node: cand, pre } of expandGroups(node, [])) {
+      if (cand === node || !cand.files.page) continue;
+      grouped.push({
+        ok: true,
+        entries: [...entries, ...pre, cand.files.page],
+        params: { ...params },
+        slots,
+      });
+    }
+    if (grouped.length > 0) return pickBest(grouped);
     // Optional catch-all child with a page acts as parent-path match.
     // Thread `pre` from expandGroups so any transparent group layouts we
     // pass through are included in the branch entries.
@@ -278,64 +292,89 @@ function walk(
 
   const [token, ...rest] = urlSegments;
 
-  // Try every group-collapsed candidate node at this position.
+  // Collect every child (across group-collapsed candidates) that could
+  // consume `token`, then try them best-rank first. Route groups never
+  // affect ranking: static < dynamic < catch-all < optional catch-all.
+  const ranked: Array<{ child: SegmentNode; pre: string[]; rank: number }> = [];
   for (const { node: cand, pre } of expandGroups(node, [])) {
-    // For each candidate, attempt to match `token` against its children.
-    for (const [, child] of cand.children) {
+    for (const child of cand.children.values()) {
       const seg = child.segment;
-      if (seg.kind === "private" || seg.kind === "parallel" || seg.kind === "group") {
-        continue;
-      }
-      if (seg.kind === "static" && seg.name === token) {
-        const r = walk(child, rest, [...entries, ...pre], params);
-        if (r.ok) {
-          mergeSlots(r, slots);
-          return r;
-        }
+      if (seg.kind === "static") {
+        if (seg.name === token) ranked.push({ child, pre, rank: 0 });
       } else if (seg.kind === "dynamic") {
-        const nextParams = { ...params, [seg.param]: token! };
-        const r = walk(child, rest, [...entries, ...pre], nextParams);
-        if (r.ok) {
-          mergeSlots(r, slots);
-          return r;
-        }
+        ranked.push({ child, pre, rank: 1 });
       } else if (seg.kind === "catch-all") {
-        if (!child.files.page) continue;
-        const all = [token!, ...rest];
-        const branchEntries = [...entries, ...pre];
-        harvestSpecials(child, branchEntries);
-        branchEntries.push(child.files.page);
-        const branchParams = { ...params, [seg.param]: all };
-        // Slot sub-matches relative to child for the consumed-all case
-        const branchSlots: Record<string, string[]> = { ...slots };
-        for (const [slotName, slotNode] of child.parallelSiblings) {
-          const slotEntries = walkSlot(slotNode, all);
-          if (slotEntries.length > 0) {
-            branchSlots[slotName] = (branchSlots[slotName] ?? []).concat(slotEntries);
-          } else if (!(slotName in branchSlots)) {
-            branchSlots[slotName] = [];
-          }
-        }
-        return { ok: true, entries: branchEntries, params: branchParams, slots: branchSlots };
+        ranked.push({ child, pre, rank: 2 });
       } else if (seg.kind === "optional-catch-all") {
-        if (!child.files.page) continue;
-        const all = [token!, ...rest];
-        const branchEntries = [...entries, ...pre];
-        harvestSpecials(child, branchEntries);
-        branchEntries.push(child.files.page);
-        const branchParams = { ...params, [seg.param]: all };
-        return { ok: true, entries: branchEntries, params: branchParams, slots };
-      } else if (seg.kind === "intercepting") {
-        // Intercepting: match by stripped target name (v1 alias only —
-        // see file-header note). The alias was already registered by
-        // buildTree under `seg.targetSegment`, so we only reach here when
-        // iterating the original folder name; skip to avoid double-match.
-        continue;
+        ranked.push({ child, pre, rank: 3 });
       }
+      // private / parallel / group / intercepting (aliased as static) skipped
     }
   }
 
+  for (let rank = 0; rank <= 3; rank++) {
+    const oks: WalkOk[] = [];
+    for (const { child, pre, rank: r } of ranked) {
+      if (r !== rank) continue;
+      const seg = child.segment;
+      let res: WalkResult = { ok: false };
+      if (seg.kind === "static" || seg.kind === "dynamic") {
+        const nextParams = seg.kind === "dynamic" ? { ...params, [seg.param]: token! } : params;
+        res = walk(child, rest, [...entries, ...pre], nextParams);
+        if (res.ok) mergeSlots(res, slots);
+      } else if (seg.kind === "catch-all" || seg.kind === "optional-catch-all") {
+        if (!child.files.page) continue;
+        const all = [token!, ...rest];
+        const branchEntries = [...entries, ...pre];
+        harvestSpecials(child, branchEntries);
+        branchEntries.push(child.files.page);
+        const branchParams = { ...params, [seg.param]: all };
+        const branchSlots: Record<string, string[]> = { ...slots };
+        if (seg.kind === "catch-all") {
+          // Slot sub-matches relative to child for the consumed-all case
+          for (const [slotName, slotNode] of child.parallelSiblings) {
+            const slotEntries = walkSlot(slotNode, all);
+            if (slotEntries.length > 0) {
+              branchSlots[slotName] = (branchSlots[slotName] ?? []).concat(slotEntries);
+            } else if (!(slotName in branchSlots)) {
+              branchSlots[slotName] = [];
+            }
+          }
+        }
+        res = { ok: true, entries: branchEntries, params: branchParams, slots: branchSlots };
+      }
+      if (res.ok) oks.push(res);
+    }
+    if (oks.length > 0) return pickBest(oks);
+  }
+
   return { ok: false };
+}
+
+/**
+ * Pick the first of several equally ranked successful matches. Distinct
+ * alternatives (different entry chains) are named in a warning; identical
+ * chains (e.g. an intercepting alias of the same folder) are not ambiguous.
+ */
+function pickBest(results: WalkOk[]): WalkOk {
+  const best = results[0]!;
+  const seen = new Set([JSON.stringify(best.entries)]);
+  const others: string[] = [];
+  for (const r of results.slice(1)) {
+    const key = JSON.stringify(r.entries);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    others.push(r.entries[r.entries.length - 1]!);
+  }
+  if (others.length === 0) return best;
+  const bestPage = best.entries[best.entries.length - 1]!;
+  return {
+    ...best,
+    warnings: [
+      ...(best.warnings ?? []),
+      `ambiguous route: using ${bestPage}; other equally plausible candidates: ${others.join(", ")}`,
+    ],
+  };
 }
 
 function* expandGroupsAndChildren(
@@ -409,6 +448,8 @@ export async function matchRoute(absRoot: string, route: string): Promise<RouteM
     // and surface the slots map so callers can introspect.
     const empty = cloneEmpty();
     empty.slots = rootSlots;
+    const nearest = nearestRoutes(fwdFiles, fwdAppRoot, segments);
+    if (nearest.length > 0) empty.nearest = nearest;
     return empty;
   }
 
@@ -424,10 +465,54 @@ export async function matchRoute(absRoot: string, route: string): Promise<RouteM
     }
   }
 
-  return {
+  const match: RouteMatch = {
     matched: true,
     entries: r.entries,
     params: r.params,
     slots: mergedSlots,
   };
+  if (r.warnings && r.warnings.length > 0) match.warnings = r.warnings;
+  return match;
+}
+
+/**
+ * Route patterns (e.g. `/docs/[[...parts]]`) of every page file, ranked by
+ * how many leading segments they share with the requested URL. Groups,
+ * parallel slots and private folders contribute no URL segment.
+ */
+function nearestRoutes(fwdFiles: string[], fwdAppRoot: string, urlSegments: string[]): string[] {
+  const prefix = fwdAppRoot.endsWith("/") ? fwdAppRoot : `${fwdAppRoot}/`;
+  const patterns = new Set<string>();
+  for (const abs of fwdFiles) {
+    if (!abs.startsWith(prefix)) continue;
+    const parts = abs.slice(prefix.length).split("/");
+    if (fileKey(parts.pop() as string) !== "page") continue;
+    const segs: string[] = [];
+    let reachable = true;
+    for (const p of parts) {
+      const kind = classifySegment(p).kind;
+      if (kind === "group") continue;
+      if (kind === "parallel" || kind === "private" || kind === "intercepting") {
+        reachable = false;
+        break;
+      }
+      segs.push(p);
+    }
+    if (reachable) patterns.add(`/${segs.join("/")}`);
+  }
+  const score = (pattern: string): number => {
+    const segs = pattern.split("/").filter(Boolean);
+    let shared = 0;
+    while (shared < segs.length && segs[shared] === urlSegments[shared]) shared++;
+    return shared;
+  };
+  return [...patterns]
+    .sort(
+      (a, b) =>
+        score(b) - score(a) ||
+        Math.abs(a.split("/").length - urlSegments.length - 1) -
+          Math.abs(b.split("/").length - urlSegments.length - 1) ||
+        a.localeCompare(b),
+    )
+    .slice(0, 5);
 }
