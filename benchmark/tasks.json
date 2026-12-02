@@ -1,0 +1,125 @@
+{
+  "repos": {
+    "taxonomy": {
+      "url": "https://github.com/shadcn-ui/taxonomy",
+      "sha": "298a8857c7128a0d121e7f699dfd729f23b3966d"
+    },
+    "commerce": {
+      "url": "https://github.com/vercel/commerce",
+      "sha": "f7521d57d29f0eb3d23c1399cf9bb299d61fcd21"
+    },
+    "subscription-payments": {
+      "url": "https://github.com/vercel/nextjs-subscription-payments",
+      "sha": "bdd0813206e47e6b218d42f15a7976c8a0d3c3eb"
+    },
+    "ai-chatbot": {
+      "url": "https://github.com/vercel/ai-chatbot",
+      "sha": "a8989b522fa3672a2ae52f053105e40993b36ca1"
+    },
+    "chatbot-ui": {
+      "url": "https://github.com/mckaywrigley/chatbot-ui",
+      "sha": "81328b61d2a4ab597a7a057be70e785cf756d9f8"
+    }
+  },
+  "tasks": [
+    {
+      "id": "taxonomy-get-started-button",
+      "repo": "taxonomy",
+      "prompt": "Change the 'Get Started' button text on the marketing home page hero",
+      "tool": "find_by_text",
+      "args": { "query": "Get Started" },
+      "expected": { "file": "app/(marketing)/page.tsx", "line": 57 }
+    },
+    {
+      "id": "taxonomy-sign-out-item",
+      "repo": "taxonomy",
+      "prompt": "Rename the 'Sign out' item in the user account dropdown",
+      "tool": "find_by_text",
+      "args": { "query": "Sign out" },
+      "expected": { "file": "components/user-account-nav.tsx", "line": 51 }
+    },
+    {
+      "id": "taxonomy-auth-form-component",
+      "repo": "taxonomy",
+      "prompt": "Edit the email sign-in form component",
+      "tool": "focus_on",
+      "args": { "component": "UserAuthForm" },
+      "expected": { "file": "components/user-auth-form.tsx", "line": 22 }
+    },
+    {
+      "id": "taxonomy-pricing-page",
+      "repo": "taxonomy",
+      "prompt": "Edit the pricing page content",
+      "tool": "get_full_hierarchy",
+      "args": { "route": "/pricing" },
+      "expected": { "file": "app/(marketing)/pricing/page.tsx", "line": 11 }
+    },
+    {
+      "id": "commerce-add-to-cart-text",
+      "repo": "commerce",
+      "prompt": "Change the 'Add To Cart' button label",
+      "tool": "find_by_text",
+      "args": { "query": "Add To Cart" },
+      "expected": [
+        { "file": "components/cart/add-to-cart.tsx", "line": 32 },
+        { "file": "components/cart/add-to-cart.tsx", "line": 46 }
+      ]
+    },
+    {
+      "id": "commerce-add-to-cart-component",
+      "repo": "commerce",
+      "prompt": "Edit the AddToCart component",
+      "tool": "focus_on",
+      "args": { "component": "AddToCart" },
+      "expected": { "file": "components/cart/add-to-cart.tsx", "line": 60 }
+    },
+    {
+      "id": "commerce-footer-default-export",
+      "repo": "commerce",
+      "prompt": "Edit the site footer (default-exported, default-imported component)",
+      "tool": "focus_on",
+      "args": { "component": "Footer" },
+      "expected": { "file": "components/layout/footer.tsx", "line": 10 }
+    },
+    {
+      "id": "commerce-hover-style",
+      "repo": "commerce",
+      "prompt": "Change the hover opacity on the enabled add-to-cart button",
+      "tool": "find_by_style",
+      "args": { "class_or_prop": "hover:opacity-90" },
+      "expected": { "file": "components/cart/add-to-cart.tsx", "line": 46 }
+    },
+    {
+      "id": "subscription-sign-out-button",
+      "repo": "subscription-payments",
+      "prompt": "Change the 'Sign out' link in the navbar",
+      "tool": "find_by_text",
+      "args": { "query": "Sign out" },
+      "expected": { "file": "components/ui/Navbar/Navlinks.tsx", "line": 39 }
+    },
+    {
+      "id": "ai-chatbot-login-submit",
+      "repo": "ai-chatbot",
+      "prompt": "Change the 'Sign in' submit button text on the login page",
+      "tool": "find_by_text",
+      "args": { "query": "Sign in" },
+      "expected": { "file": "app/(auth)/login/page.tsx", "line": 53 }
+    },
+    {
+      "id": "chatbot-ui-new-chat-item",
+      "repo": "chatbot-ui",
+      "prompt": "Change the 'New Chat' entry in the help menu",
+      "tool": "find_by_text",
+      "args": { "query": "New Chat" },
+      "expected": { "file": "components/chat/chat-help.tsx", "line": 101 }
+    },
+    {
+      "id": "chatbot-ui-chat-help-component",
+      "repo": "chatbot-ui",
+      "prompt": "Edit the ChatHelp component",
+      "tool": "focus_on",
+      "args": { "component": "ChatHelp" },
+      "expected": { "file": "components/chat/chat-help.tsx", "line": 22 }
+    }
+  ]
+}
