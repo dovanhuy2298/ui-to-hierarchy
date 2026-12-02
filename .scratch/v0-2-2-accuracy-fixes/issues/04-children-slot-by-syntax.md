@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 (in-process contract test harness)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] A layout with nav/header subtrees before `{children}` in main puts the page under main, not under the nav
 - [ ] `children` passed through a wrapper component appears under that wrapper

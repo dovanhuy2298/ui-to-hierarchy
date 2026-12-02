@@ -101,6 +101,13 @@ export type RenderNode =
       line: number;
     }
   | {
+      /** `{children}` / `{props.children}` render position: where a parent injects content. */
+      kind: "slot";
+      name: string;
+      file: string;
+      line: number;
+    }
+  | {
       kind: "error";
       message: string;
       file: string;
@@ -298,6 +305,10 @@ export interface RouteMatch {
   entries: string[];
   params: Record<string, string | string[]>;
   slots: Record<string, string[]>;
+  /** Ambiguity notes (several equally plausible candidates); only set when non-empty. */
+  warnings?: string[];
+  /** Nearby route patterns on a non-match; only set when non-empty. */
+  nearest?: string[];
 }
 
 // ──────────────────────────────────────────────────────────────────

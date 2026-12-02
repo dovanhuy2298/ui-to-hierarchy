@@ -55,7 +55,7 @@ function labelFor(node: TreeNode): string {
       // scalar values, preserving emoji and astral-plane characters intact.
       const cp = Array.from(v);
       const shown = cp.length > TEXT_MAX ? `${cp.slice(0, TEXT_MAX).join("")}…` : v;
-      return `"${shown}"`;
+      return `"${shown.replace(/"/g, '\\"')}"`;
     }
     case "branch":
       return `? ${node.condition}`;
@@ -98,7 +98,11 @@ function childrenOf(node: TreeNode): TreeNode[] {
 
 function lineFor(node: TreeNode): string {
   const label = labelFor(node);
-  const hint = node.layoutHint ? ` ${node.layoutHint}` : "";
+  let hint = node.layoutHint ? ` ${node.layoutHint}` : "";
+  if (node.kind === "component" && node.directive) {
+    const marker = node.directive === "use client" ? "client" : "server";
+    if (!node.layoutHint?.includes(marker)) hint += ` ${marker}`;
+  }
   // IN-03: ` @ ` is the documented separator between (label + hint) and
   // (file:line). Producers of `layoutHint` MUST NOT include ` @ ` in the hint
   // value, otherwise downstream regex parsers that split on ` @ ` to recover

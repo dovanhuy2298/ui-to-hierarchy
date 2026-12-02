@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] A helper exists that returns a connected client for a fixture project and cleans up afterwards
 - [ ] A helper parses a tool response into the validated envelope and fails loudly on schema mismatch

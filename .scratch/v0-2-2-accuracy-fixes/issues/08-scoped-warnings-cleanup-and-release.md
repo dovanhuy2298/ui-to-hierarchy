@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 03, 04, 05, 06, 07
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] A route query returns only warnings relevant to that route's result
 - [ ] Unused exports in the MCP error module are removed with no behaviour change

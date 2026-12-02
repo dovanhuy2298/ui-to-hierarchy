@@ -6,7 +6,7 @@
 
 **Blocked by:** 01 (in-process contract test harness)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] A root-level page inside a route group matches the root URL
 - [ ] Static beats dynamic, dynamic beats catch-all, optional catch-all is last
