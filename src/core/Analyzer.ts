@@ -667,6 +667,12 @@ export class Analyzer {
       // Populate runtimeMap for this component (D-08)
       runtimeMap.set(def.name, def.runtime);
 
+      if (def.renderFlow.kind === "error") {
+        this.ctx.warnings.push(
+          `${def.name} (${toForwardSlash(absFile)}:${def.line}): ${def.renderFlow.message}; the component's tree is incomplete`,
+        );
+      }
+
       // Translate renderFlow to TreeNode
       let bodyTree = renderNodeToTreeNode(def.renderFlow, runtimeMap, this.styleIndex);
 

@@ -1,0 +1,176 @@
+{
+  "label": "0.2.1",
+  "cli": "0.2.1",
+  "summary": {
+    "found": 3,
+    "total": 12,
+    "rate": 0.25
+  },
+  "results": [
+    {
+      "id": "taxonomy-get-started-button",
+      "repo": "taxonomy",
+      "tool": "find_by_text",
+      "prompt": "Change the 'Get Started' button text on the marketing home page hero",
+      "expected": {
+        "file": "app/(marketing)/page.tsx",
+        "line": 57
+      },
+      "found": false,
+      "anchors": 1,
+      "isError": false
+    },
+    {
+      "id": "taxonomy-sign-out-item",
+      "repo": "taxonomy",
+      "tool": "find_by_text",
+      "prompt": "Rename the 'Sign out' item in the user account dropdown",
+      "expected": {
+        "file": "components/user-account-nav.tsx",
+        "line": 51
+      },
+      "found": false,
+      "anchors": 0,
+      "isError": false
+    },
+    {
+      "id": "taxonomy-auth-form-component",
+      "repo": "taxonomy",
+      "tool": "focus_on",
+      "prompt": "Edit the email sign-in form component",
+      "expected": {
+        "file": "components/user-auth-form.tsx",
+        "line": 22
+      },
+      "found": true,
+      "anchors": 19,
+      "match": "components/user-auth-form.tsx:22",
+      "isError": false
+    },
+    {
+      "id": "taxonomy-pricing-page",
+      "repo": "taxonomy",
+      "tool": "get_full_hierarchy",
+      "prompt": "Edit the pricing page content",
+      "expected": {
+        "file": "app/(marketing)/pricing/page.tsx",
+        "line": 11
+      },
+      "found": true,
+      "anchors": 62,
+      "match": "app/(marketing)/pricing/page.tsx:11",
+      "isError": false
+    },
+    {
+      "id": "commerce-add-to-cart-text",
+      "repo": "commerce",
+      "tool": "find_by_text",
+      "prompt": "Change the 'Add To Cart' button label",
+      "expected": [
+        {
+          "file": "components/cart/add-to-cart.tsx",
+          "line": 32
+        },
+        {
+          "file": "components/cart/add-to-cart.tsx",
+          "line": 46
+        }
+      ],
+      "found": false,
+      "anchors": 0,
+      "isError": false
+    },
+    {
+      "id": "commerce-add-to-cart-component",
+      "repo": "commerce",
+      "tool": "focus_on",
+      "prompt": "Edit the AddToCart component",
+      "expected": {
+        "file": "components/cart/add-to-cart.tsx",
+        "line": 60
+      },
+      "found": false,
+      "anchors": 0,
+      "isError": false
+    },
+    {
+      "id": "commerce-footer-default-export",
+      "repo": "commerce",
+      "tool": "focus_on",
+      "prompt": "Edit the site footer (default-exported, default-imported component)",
+      "expected": {
+        "file": "components/layout/footer.tsx",
+        "line": 10
+      },
+      "found": false,
+      "anchors": 24,
+      "isError": false
+    },
+    {
+      "id": "commerce-hover-style",
+      "repo": "commerce",
+      "tool": "find_by_style",
+      "prompt": "Change the hover opacity on the enabled add-to-cart button",
+      "expected": {
+        "file": "components/cart/add-to-cart.tsx",
+        "line": 46
+      },
+      "found": false,
+      "anchors": 0,
+      "isError": false
+    },
+    {
+      "id": "subscription-sign-out-button",
+      "repo": "subscription-payments",
+      "tool": "find_by_text",
+      "prompt": "Change the 'Sign out' link in the navbar",
+      "expected": {
+        "file": "components/ui/Navbar/Navlinks.tsx",
+        "line": 39
+      },
+      "found": false,
+      "anchors": 0,
+      "isError": false
+    },
+    {
+      "id": "ai-chatbot-login-submit",
+      "repo": "ai-chatbot",
+      "tool": "find_by_text",
+      "prompt": "Change the 'Sign in' submit button text on the login page",
+      "expected": {
+        "file": "app/(auth)/login/page.tsx",
+        "line": 53
+      },
+      "found": true,
+      "anchors": 3,
+      "match": "app/(auth)/login/page.tsx:53",
+      "isError": false
+    },
+    {
+      "id": "chatbot-ui-new-chat-item",
+      "repo": "chatbot-ui",
+      "tool": "find_by_text",
+      "prompt": "Change the 'New Chat' entry in the help menu",
+      "expected": {
+        "file": "components/chat/chat-help.tsx",
+        "line": 101
+      },
+      "found": false,
+      "anchors": 0,
+      "isError": false
+    },
+    {
+      "id": "chatbot-ui-chat-help-component",
+      "repo": "chatbot-ui",
+      "tool": "focus_on",
+      "prompt": "Edit the ChatHelp component",
+      "expected": {
+        "file": "components/chat/chat-help.tsx",
+        "line": 22
+      },
+      "found": false,
+      "anchors": 0,
+      "isError": false
+    }
+  ]
+}

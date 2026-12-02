@@ -112,11 +112,36 @@ export const walk: WalkFn = (node, source, file) => {
  * deferred to v2.
  */
 function walkBlock(block: t.BlockStatement, source: string, file: string): RenderNode | null {
-  for (const stmt of block.body) {
+  return walkStatements(block.body, source, file);
+}
+
+/** True when a statement always leaves the function (return/throw/guard call such as notFound()). */
+function exitsFunction(stmt: t.Statement): boolean {
+  if (t.isReturnStatement(stmt) || t.isThrowStatement(stmt)) return true;
+  if (t.isExpressionStatement(stmt)) return t.isCallExpression(stmt.expression);
+  if (t.isBlockStatement(stmt)) {
+    const last = stmt.body[stmt.body.length - 1];
+    return last !== undefined && exitsFunction(last);
+  }
+  return false;
+}
+
+function walkStatements(
+  stmts: readonly t.Statement[],
+  source: string,
+  file: string,
+): RenderNode | null {
+  for (let i = 0; i < stmts.length; i++) {
+    const stmt = stmts[i] as t.Statement;
     if (t.isReturnStatement(stmt) && stmt.argument) return walk(stmt.argument, source, file);
     if (t.isIfStatement(stmt)) {
       const thenWalk = stmt.consequent ? walkStatement(stmt.consequent, source, file) : null;
-      const elseWalk = stmt.alternate ? walkStatement(stmt.alternate, source, file) : null;
+      let elseWalk = stmt.alternate ? walkStatement(stmt.alternate, source, file) : null;
+      // Early guard: `if (c) <exit>; ...rest` — the rest is the non-guard path.
+      if (!stmt.alternate && exitsFunction(stmt.consequent)) {
+        elseWalk = walkStatements(stmts.slice(i + 1), source, file);
+      }
+      if (!thenWalk && !elseWalk) return null;
       return {
         kind: "branch",
         condition: sliceSource(source, stmt.test),
