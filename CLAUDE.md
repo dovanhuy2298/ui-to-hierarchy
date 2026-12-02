@@ -1,4 +1,3 @@
-<!-- GSD:project-start source:PROJECT.md -->
 
 ## Project
 
@@ -15,9 +14,7 @@ An MCP (Model Context Protocol) server that parses a frontend codebase and retur
 - **Protocol**: MCP stdio transport, using the official `@modelcontextprotocol/sdk`
 - **Performance**: Parse on-demand must stay usable on medium Next.js repos (no hard SLA in v1, but cache is explicitly deferred)
 - **Static analysis only**: no runtime execution of user code, no DOM, no rendering
-<!-- GSD:project-end -->
 
-<!-- GSD:stack-start source:research/STACK.md -->
 
 ## Technology Stack
 
@@ -189,56 +186,6 @@ An MCP (Model Context Protocol) server that parses a frontend codebase and retur
 - [Mixing shebang and esbuild plugin — tsup Issue #684](https://github.com/egoist/tsup/issues/684) — MEDIUM: known pitfall; use `banner.js` rather than source-level shebang to avoid esbuild-plugin interactions.
 - [Node.js Release Schedule](https://nodejs.org/en/about/previous-releases) — HIGH: Node 18 EOL April 2025, Node 20 maintenance through April 2027, Node 22 current LTS. Justifies `engines.node: ">=20"`.
 - Existing prototype `generate-component-hierarchy.ts` (`E:\ui-to-hierarch\generate-component-hierarchy.ts`) — HIGH: Ground truth for the Babel + traverse + alias-resolution pipeline shape we are porting.
-<!-- GSD:stack-end -->
-
-<!-- GSD:conventions-start source:CONVENTIONS.md -->
-
-## Conventions
-
-Conventions not yet established. Will populate as patterns emerge during development.
-
-<!-- GSD:conventions-end -->
-
-<!-- GSD:architecture-start source:ARCHITECTURE.md -->
-
-## Architecture
-
-Architecture not yet mapped. Follow existing patterns found in the codebase.
-
-<!-- GSD:architecture-end -->
-
-<!-- GSD:skills-start source:skills/ -->
-
-## Project Skills
-
-No project skills found. Add skills to any of: `.claude/skills/`, `.agents/skills/`, `.cursor/skills/`, `.github/skills/`, or `.codex/skills/` with a `SKILL.md` index file.
-
-<!-- GSD:skills-end -->
-
-<!-- GSD:workflow-start source:GSD defaults -->
-
-## GSD Workflow Enforcement
-
-Before using Edit, Write, or other file-changing tools, start work through a GSD command so planning artifacts and execution context stay in sync.
-
-Use these entry points:
-
-- `/gsd-quick` for small fixes, doc updates, and ad-hoc tasks
-- `/gsd-debug` for investigation and bug fixing
-- `/gsd-execute-phase` for planned phase work
-
-Do not make direct repo edits outside a GSD workflow unless the user explicitly asks to bypass it.
-
-<!-- GSD:workflow-end -->
-
-<!-- GSD:profile-start -->
-
-## Developer Profile
-
-> Profile not yet configured. Run `/gsd-profile-user` to generate your developer profile.
-> This section is managed by `generate-claude-profile` -- do not edit manually.
-
-<!-- GSD:profile-end -->
 
 <!-- ui-hierarchy-mcp:start version=0.2 fingerprint=ad06618a5346df7fcf226c4c908c2b88a9155da7717a444a504b7a4239795360 -->
 # ui-hierarchy-mcp — UI Component Tree (v0.2)
@@ -270,3 +217,17 @@ ui-hierarchy-mcp parses the live codebase into a queryable tree with exact `file
 - Skip querying when the user provides a vague or visual description
 
 <!-- ui-hierarchy-mcp:end -->
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live as local markdown files under `.scratch/<feature-slug>/`. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`), recorded as a `Status:` line in each issue file. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: one `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
