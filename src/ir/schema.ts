@@ -17,6 +17,8 @@ export type TreeNode =
       file: string;
       line: number;
       layoutHint?: string;
+      /** Module directive declared in the component's file, if any. */
+      directive?: "use client" | "use server";
       attributes?: Array<{ name: string; value: string }>;
     }
   | {
@@ -94,6 +96,7 @@ export const TreeNodeSchema: z.ZodType<TreeNode> = z.lazy(() =>
       name: z.string(),
       children: z.array(TreeNodeSchema),
       ...BaseNode,
+      directive: z.enum(["use client", "use server"]).optional(),
       attributes: z.array(z.object({ name: z.string(), value: z.string() })).optional(),
     }),
     z.object({

@@ -22,7 +22,9 @@ import type { TreeNode } from "../ir/schema.js";
 import * as t from "@babel/types";
 import { parseExpression } from "@babel/parser";
 import { traverse } from "./babel-shim.js";
+import { parseFile } from "./parser/index.js";
 import { toForwardSlash } from "./paths.js";
+import { parseFile } from "./parser/index.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Style sidecar types (D-12, D-13)
@@ -243,6 +245,9 @@ function renderNodeToTreeNode(
         line: rn.line,
       };
 
+    case "slot":
+      return { kind: "slot", name: rn.name, file: toForwardSlash(rn.file), line: rn.line };
+
     case "error":
       return {
         kind: "error",
@@ -270,6 +275,17 @@ function renderNodeToTreeNode(
 // `<Layout><Page/></Layout>`); their file:line still belongs to the consumer.
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** Leading "use client" / "use server" directive of a file, if any. */
+function fileDirective(
+  ctx: ParseContext,
+  absPath: string,
+): "use client" | "use server" | undefined {
+  const parsed = parseFile(ctx, absPath);
+  if (parsed.kind !== "ok") return undefined;
+  const v = parsed.ast.program.directives[0]?.value.value;
+  return v === "use client" || v === "use server" ? v : undefined;
+}
+
 function resolveComponentCallsites(
   tree: TreeNode,
   bindings: Map<string, ImportBinding>,
@@ -284,8 +300,13 @@ function resolveComponentCallsites(
       );
       const binding = bindings.get(tree.name);
       if (!binding) {
-        // Locally declared, namespaced import (Ns.Foo), or unknown — leave file unchanged.
-        return { ...tree, children: newChildren };
+        // Locally declared, namespaced import (Ns.Foo), or unknown — leave file unchanged,
+        // but report a locally declared component at its declaration, not its call site.
+        const parsed = parseFile(ctx, fromFile);
+        const declLine = parsed.kind === "ok" ? parsed.declLines.get(tree.name) : undefined;
+        return declLine !== undefined
+          ? { ...tree, children: newChildren, line: declLine }
+          : { ...tree, children: newChildren };
       }
       let result;
       try {
@@ -299,11 +320,13 @@ function resolveComponentCallsites(
         return { ...tree, children: newChildren };
       }
       if (result.ok && result.kind === "local") {
+        const directive = fileDirective(ctx, result.absolutePath);
         return {
           ...tree,
           children: newChildren,
           file: toForwardSlash(result.absolutePath),
           line: result.line,
+          ...(directive ? { directive } : {}),
         };
       }
       if (!result.ok) {
@@ -488,174 +511,6 @@ function findDefaultExportName(ast: t.File): string | undefined {
   return undefined;
 }
 
-/**
- * Collect all line numbers where `{children}` JSX expressions appear in an AST.
- * These are JSXExpressionContainer nodes whose expression is an Identifier named "children".
- */
-function collectChildrenSlotLines(ast: t.File): Set<number> {
-  const lines = new Set<number>();
-  traverse(ast, {
-    JSXExpressionContainer(path: { node: t.JSXExpressionContainer }) {
-      const expr = path.node.expression;
-      if (t.isIdentifier(expr) && expr.name === "children") {
-        const line = path.node.loc?.start.line ?? 0;
-        lines.add(line);
-      }
-    },
-  });
-  return lines;
-}
-
-/**
- * Build a map from JSXElement opening-tag line → closing-tag line (WR-01).
- *
- * Used by injectChildrenSlots to bound Case A's `sl >= tree.line` check on
- * BOTH ends, so an empty element on line 5 cannot claim a `{children}`
- * literal on line 80 from an unrelated subtree. Self-closing elements
- * collapse to a single-line range (open === close).
- *
- * Only the FIRST element starting on a given line is recorded — collisions
- * across nested elements opening on the same source line are exceedingly
- * rare (typical when the user hand-writes JSX that way), and the trade-off
- * for v1 is to keep the heuristic simple. Future: key by (openLine, openCol).
- */
-function collectElementLineRanges(ast: t.File): Map<number, number> {
-  const ranges = new Map<number, number>();
-  traverse(ast, {
-    JSXElement(path: { node: t.JSXElement }) {
-      const open = path.node.loc?.start.line;
-      if (!open) return;
-      // Closing element line if present, else opening element end (self-closing).
-      const close =
-        path.node.closingElement?.loc?.end.line ??
-        path.node.openingElement.loc?.end.line ??
-        open;
-      if (!ranges.has(open)) ranges.set(open, close);
-    },
-  });
-  return ranges;
-}
-
-/**
- * Post-process a TreeNode tree to inject kind:"slot", name:"children" nodes
- * at positions where `{children}` appeared in the source.
- * Uses slotLines (line numbers from the AST) to find the right insertion points.
- *
- * Strategy: for each element/component node in the tree, if the node's line + 1
- * (the body line) matches a slot line, or any child line matches, inject a
- * children slot into that element's children array.
- *
- * Simpler: walk the element tree; for element nodes whose children are EMPTY
- * and whose line is within the range of a children-slot line, inject the slot.
- * This uses a parent-line to children-slot-line range check.
- */
-function injectChildrenSlots(
-  tree: TreeNode,
-  slotLines: Set<number>,
-  file: string,
-  elementRanges: Map<number, number>,
-): TreeNode {
-  if (slotLines.size === 0) return tree;
-
-  switch (tree.kind) {
-    case "component": {
-      // Recurse on existing children first
-      const newChildren = tree.children.map((c) =>
-        injectChildrenSlots(c, slotLines, file, elementRanges),
-      );
-      return { ...tree, children: newChildren };
-    }
-    case "element": {
-      // Recurse into existing children first.
-      const newChildren = tree.children.map((c) =>
-        injectChildrenSlots(c, slotLines, file, elementRanges),
-      );
-
-      // Check if this element should receive a {children} slot injected.
-      //
-      // Case A: element currently has no children — inject a slot if any slotLine
-      //   is on or after this element's opening tag line.
-      //
-      // Case B: element already has children (e.g. <div><Sidebar />{children}</div>)
-      //   — inject a slot AFTER the last existing child when a slotLine is greater
-      //   than the last child's line. This handles siblings like {children} following
-      //   another JSX element in the same parent.
-      // WR-01 stopgap: consume each slotLine as it is injected so a single
-      // {children} expression cannot be assigned to multiple elements. The set
-      // is mutated in-place, which is safe because injectChildrenSlots is
-      // called once per layout file (via buildTreeForEntry).
-      if (slotLines.size > 0) {
-        if (newChildren.length === 0) {
-          // Case A — empty element. WR-01: bound `sl >= tree.line` on BOTH
-          // ends using the element's source-level closing-tag line so an
-          // empty element on line 5 cannot claim a `{children}` literal on
-          // line 80 of an unrelated subtree. Falls back to the open line
-          // (self-closing) when no range is recorded for this element.
-          const closeLine = elementRanges.get(tree.line) ?? tree.line;
-          for (const sl of slotLines) {
-            if (sl >= tree.line && sl <= closeLine) {
-              slotLines.delete(sl);
-              const slotNode: TreeNode = {
-                kind: "slot",
-                name: "children",
-                file,
-                line: sl,
-              };
-              return { ...tree, children: [slotNode] };
-            }
-          }
-        } else {
-          // Case B — element already has children; check if any slotLine falls
-          // after the last child's line (meaning {children} is a sibling after them).
-          // WR-04: filter synthetic line:0 nodes (buildFragmentRoot, attachParallelSlot
-          // produce these). If only synthetic nodes are present, lastChildLine collapses
-          // to 0 and any positive slotLine would satisfy `sl > lastChildLine`, claiming
-          // the slot inappropriately. Skip Case B in that scenario.
-          const realChildLines = newChildren.map((c) => c.line).filter((n) => n > 0);
-          if (realChildLines.length === 0) {
-            return { ...tree, children: newChildren };
-          }
-          const lastChildLine = Math.max(0, ...realChildLines);
-          for (const sl of slotLines) {
-            if (sl > lastChildLine) {
-              slotLines.delete(sl);
-              const slotNode: TreeNode = {
-                kind: "slot",
-                name: "children",
-                file,
-                line: sl,
-              };
-              return { ...tree, children: [...newChildren, slotNode] };
-            }
-          }
-        }
-      }
-      return { ...tree, children: newChildren };
-    }
-    case "fragment":
-      return {
-        ...tree,
-        children: tree.children.map((c) =>
-          injectChildrenSlots(c, slotLines, file, elementRanges),
-        ),
-      };
-    case "branch":
-      return {
-        ...tree,
-        thenBranch: tree.thenBranch
-          ? injectChildrenSlots(tree.thenBranch, slotLines, file, elementRanges)
-          : null,
-        elseBranch: tree.elseBranch
-          ? injectChildrenSlots(tree.elseBranch, slotLines, file, elementRanges)
-          : null,
-      };
-    case "list":
-      return { ...tree, item: injectChildrenSlots(tree.item, slotLines, file, elementRanges) };
-    default:
-      return tree;
-  }
-}
-
 // ─────────────────────────────────────────────────────────────────────────────
 // File role helpers
 // ─────────────────────────────────────────────────────────────────────────────
@@ -832,36 +687,31 @@ export class Analyzer {
       // Populate runtimeMap for this component (D-08)
       runtimeMap.set(def.name, def.runtime);
 
+      if (def.renderFlow.kind === "error") {
+        this.ctx.warnings.push(
+          `${def.name} (${toForwardSlash(absFile)}:${def.line}): ${def.renderFlow.message}; the component's tree is incomplete`,
+        );
+      }
+
       // Translate renderFlow to TreeNode
       let bodyTree = renderNodeToTreeNode(def.renderFlow, runtimeMap, this.styleIndex);
 
-      // Inject children slots where {children} identifiers appear in the source.
-      // The render-flow walker silently drops {children} JSXExpressionContainers
-      // (Identifier nodes return null from walk()). We recover them from the cached AST.
       const fwdFile = toForwardSlash(absFile);
       const cachedParse = this.ctx.astCache.get(fwdFile);
       if (cachedParse && cachedParse.kind === "ok") {
-        const slotLines = collectChildrenSlotLines(cachedParse.ast);
-        if (slotLines.size > 0) {
-          // WR-01: thread element open→close line ranges so empty-element slot
-          // injection is bounded on both ends by the element's source extent.
-          const elementRanges = collectElementLineRanges(cachedParse.ast);
-          bodyTree = injectChildrenSlots(bodyTree, slotLines, fwdFile, elementRanges);
-        }
-
         // DEBUG #2 fix: resolve component callsites to their definition files.
         // Walks the body tree and overrides file/line on every kind:"component"
         // node whose tag resolves locally via tsconfig paths + barrel chase.
         const bindings = collectImportBindings(cachedParse.ast);
-        if (bindings.size > 0) {
-          bodyTree = resolveComponentCallsites(
-            bodyTree,
-            bindings,
-            absFile,
-            this.adapter,
-            this.ctx,
-          );
-        }
+        // Always runs (even with no imports): locally declared components still
+        // need their declaration line instead of the call-site line.
+        bodyTree = resolveComponentCallsites(
+          bodyTree,
+          bindings,
+          absFile,
+          this.adapter,
+          this.ctx,
+        );
       }
 
       // Wrap in a kind:"component" node. Preserve fragment wrappers in the IR
@@ -876,6 +726,8 @@ export class Analyzer {
         line: def.line,
       };
       if (def.runtime === "client") base.layoutHint = "client";
+      const directive = fileDirective(this.ctx, absFile);
+      if (directive) base.directive = directive;
       return base;
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
@@ -909,6 +761,15 @@ export class Analyzer {
     // D-09 inside-out wrap: layouts are root-down in entries, reverse to get innermost first
     for (let i = layoutFiles.length - 1; i >= 0; i--) {
       const layoutTree = this.buildTreeForEntry(layoutFiles[i]!, runtimeMap);
+      let hasChildrenSlot = false;
+      walkTree(layoutTree, (n) => {
+        if (n.kind === "slot" && n.name === "children") hasChildrenSlot = true;
+      });
+      if (!hasChildrenSlot && layoutTree.kind !== "error") {
+        this.ctx.warnings.push(
+          `layout ${toForwardSlash(layoutFiles[i]!)} never renders 'children'; the nested route content was not attached`,
+        );
+      }
       tree = replaceSlot(layoutTree, "children", tree);
     }
 

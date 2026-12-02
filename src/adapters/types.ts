@@ -101,6 +101,13 @@ export type RenderNode =
       line: number;
     }
   | {
+      /** `{children}` / `{props.children}` render position: where a parent injects content. */
+      kind: "slot";
+      name: string;
+      file: string;
+      line: number;
+    }
+  | {
       kind: "error";
       message: string;
       file: string;
