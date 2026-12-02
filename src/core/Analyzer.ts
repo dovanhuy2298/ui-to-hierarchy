@@ -22,9 +22,9 @@ import type { TreeNode } from "../ir/schema.js";
 import * as t from "@babel/types";
 import { parseExpression } from "@babel/parser";
 import { traverse } from "./babel-shim.js";
+import { isHocCallee } from "./render-flow/component-detect.js";
 import { parseFile } from "./parser/index.js";
 import { toForwardSlash } from "./paths.js";
-import { parseFile } from "./parser/index.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Style sidecar types (D-12, D-13)
@@ -286,6 +286,58 @@ function fileDirective(
   return v === "use client" || v === "use server" ? v : undefined;
 }
 
+const LAZY_CALLEES = new Set(["dynamic", "lazy"]);
+
+function calleeName(callee: t.Node): string | undefined {
+  if (t.isIdentifier(callee)) return callee.name;
+  if (t.isMemberExpression(callee) && !callee.computed && t.isIdentifier(callee.property)) {
+    return callee.property.name;
+  }
+  return undefined;
+}
+
+/** Top-level `const <name> = <init>` initializer in a file, if any. */
+function topLevelInit(ast: t.File, name: string): t.Expression | undefined {
+  for (const stmt of ast.program.body) {
+    const decl = t.isExportNamedDeclaration(stmt) ? stmt.declaration : stmt;
+    if (!t.isVariableDeclaration(decl)) continue;
+    for (const d of decl.declarations) {
+      if (t.isIdentifier(d.id) && d.id.name === name && d.init) return d.init;
+    }
+  }
+  return undefined;
+}
+
+/** `dynamic(() => import("x"))` / `React.lazy(() => import("x"))` -> "x". */
+function lazyImportSource(init: t.Expression | undefined): string | undefined {
+  if (!init || !t.isCallExpression(init)) return undefined;
+  const callee = calleeName(init.callee);
+  if (!callee || !LAZY_CALLEES.has(callee)) return undefined;
+  const loader = init.arguments[0];
+  if (!loader || !(t.isArrowFunctionExpression(loader) || t.isFunctionExpression(loader))) {
+    return undefined;
+  }
+  const body = t.isBlockStatement(loader.body)
+    ? loader.body.body.find((s): s is t.ReturnStatement => t.isReturnStatement(s))?.argument
+    : loader.body;
+  if (body && t.isCallExpression(body) && t.isImport(body.callee)) {
+    const arg = body.arguments[0];
+    if (t.isStringLiteral(arg)) return arg.value;
+  }
+  return undefined;
+}
+
+/** Name of a wrapper call around `name` in `ast` that we do not understand, if any. */
+function unrecognisedWrapper(ast: t.File, name: string): string | undefined {
+  const init = topLevelInit(ast, name);
+  if (!init || !t.isCallExpression(init)) return undefined;
+  const callee = calleeName(init.callee);
+  if (!callee || isHocCallee(callee) || LAZY_CALLEES.has(callee) || callee === "styled") {
+    return undefined;
+  }
+  return callee;
+}
+
 function resolveComponentCallsites(
   tree: TreeNode,
   bindings: Map<string, ImportBinding>,
@@ -298,7 +350,12 @@ function resolveComponentCallsites(
       const newChildren = tree.children.map((c) =>
         resolveComponentCallsites(c, bindings, fromFile, adapter, ctx),
       );
-      const binding = bindings.get(tree.name);
+      const parsedHere = parseFile(ctx, fromFile);
+      const lazySource =
+        parsedHere.kind === "ok" ? lazyImportSource(topLevelInit(parsedHere.ast, tree.name)) : undefined;
+      const binding =
+        bindings.get(tree.name) ??
+        (lazySource ? { source: lazySource, importedName: "default" } : undefined);
       if (!binding) {
         // Locally declared, namespaced import (Ns.Foo), or unknown — leave file unchanged,
         // but report a locally declared component at its declaration, not its call site.
@@ -320,6 +377,19 @@ function resolveComponentCallsites(
         return { ...tree, children: newChildren };
       }
       if (result.ok && result.kind === "local") {
+        const target = parseFile(ctx, result.absolutePath);
+        if (target.kind === "ok") {
+          const local =
+            binding.importedName === "default"
+              ? findDefaultExportName(target.ast)
+              : binding.importedName;
+          const wrapper = local ? unrecognisedWrapper(target.ast, local) : undefined;
+          if (wrapper) {
+            ctx.warnings.push(
+              `component '${tree.name}' is wrapped by unrecognised wrapper '${wrapper}' in ${toForwardSlash(result.absolutePath)}; its render output may be incomplete`,
+            );
+          }
+        }
         const directive = fileDirective(ctx, result.absolutePath);
         return {
           ...tree,
