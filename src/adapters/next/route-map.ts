@@ -256,13 +256,18 @@ function walk(
 
   // Terminal: no URL tokens remain.
   if (urlSegments.length === 0) {
-    if (node.files.page) {
-      entries.push(node.files.page);
-      return { ok: true, entries, params, slots };
-    }
-    // A page inside a transparent route group at this URL position (e.g.
-    // `app/(marketing)/page.tsx` for `/`). Groups contribute no segment.
+    // A direct page and pages inside transparent route groups at this URL
+    // position (e.g. `app/(marketing)/page.tsx` for `/`) are equally plausible;
+    // the direct page ranks first. Groups contribute no segment.
     const grouped: WalkOk[] = [];
+    if (node.files.page) {
+      grouped.push({
+        ok: true,
+        entries: [...entries, node.files.page],
+        params: { ...params },
+        slots,
+      });
+    }
     for (const { node: cand, pre } of expandGroups(node, [])) {
       if (cand === node || !cand.files.page) continue;
       grouped.push({

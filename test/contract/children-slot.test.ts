@@ -73,6 +73,18 @@ describe("layout children slot (by syntax)", () => {
     expect(p?.slice(-2, -1)).toEqual(["main"]);
   });
 
+  it("ignores `x.children` that is not the layout's own prop", async () => {
+    const project = await openProject("slot-member");
+    try {
+      const env = await project.callEnvelope("get_full_hierarchy", { route: "/" });
+      const nav = JSON.stringify(env.tree).split('"tag":"nav"')[1]?.split('"tag":"main"')[0] ?? "";
+      expect(nav).not.toContain("Home");
+      expect(nav).not.toContain('"kind":"slot"');
+    } finally {
+      await project.close();
+    }
+  });
+
   it("warns and does not attach the page when the layout never renders children", async () => {
     const { env } = await route("/noslot");
     expect(findComponents(env.tree, "NoSlotPage")).toHaveLength(0);

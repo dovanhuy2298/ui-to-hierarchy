@@ -1,5 +1,21 @@
 import { describe, expect, it } from "vitest";
+import path from "node:path";
+import { NextJsAdapter } from "../../src/adapters/next/NextJsAdapter.js";
+import { Analyzer } from "../../src/core/Analyzer.js";
 import { openProject } from "./harness.js";
+
+describe("get_full_hierarchy on a reused Analyzer", () => {
+  it("returns only the requested route's warnings after another route was built", async () => {
+    const analyzer = new Analyzer({
+      root: path.resolve("test/fixtures/contract/scoped-warnings"),
+      adapter: NextJsAdapter,
+    });
+    const broken = await analyzer.getFullHierarchy({ route: "/broken" });
+    expect(broken.warnings.join("|")).toMatch(/ghost/i);
+    const clean = await analyzer.getFullHierarchy({ route: "/clean" });
+    expect(clean.warnings.join("|")).not.toMatch(/ghost|missing/i);
+  });
+});
 
 describe("scoped warnings (ticket 08)", () => {
   it("a route query carries only warnings relevant to that route", async () => {

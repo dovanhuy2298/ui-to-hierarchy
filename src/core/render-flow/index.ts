@@ -21,6 +21,83 @@ function sliceSource(source: string, node: t.Node): string {
   return source.slice(start, end);
 }
 
+/**
+ * Names bound to the component's own children prop (`{ children }`, `{ children: kids }`,
+ * `const { children } = props`) and to its props object, for the function currently being
+ * walked. `null` outside walkRenderFlow: fall back to the conventional names.
+ */
+interface PropsScope {
+  childrenNames: Set<string>;
+  propsNames: Set<string>;
+}
+let propsScope: PropsScope | null = null;
+
+function collectPropsScope(fn: t.Node): PropsScope {
+  const scope: PropsScope = { childrenNames: new Set(), propsNames: new Set() };
+  if (
+    !t.isFunctionDeclaration(fn) &&
+    !t.isFunctionExpression(fn) &&
+    !t.isArrowFunctionExpression(fn)
+  ) {
+    return scope; // class render(): only `this.props.children` counts
+  }
+  const bindPattern = (pat: t.Node): void => {
+    if (t.isIdentifier(pat)) scope.propsNames.add(pat.name);
+    else if (t.isAssignmentPattern(pat)) bindPattern(pat.left);
+    else if (t.isObjectPattern(pat)) {
+      for (const prop of pat.properties) {
+        if (!t.isObjectProperty(prop) || prop.computed) continue;
+        const isChildren =
+          (t.isIdentifier(prop.key) && prop.key.name === "children") ||
+          (t.isStringLiteral(prop.key) && prop.key.value === "children");
+        if (!isChildren) continue;
+        const v = t.isAssignmentPattern(prop.value) ? prop.value.left : prop.value;
+        if (t.isIdentifier(v)) scope.childrenNames.add(v.name);
+      }
+    }
+  };
+  const first = fn.params[0];
+  if (first) bindPattern(first);
+  // `const { children } = props;` inside the body.
+  if (t.isBlockStatement(fn.body)) {
+    for (const stmt of fn.body.body) {
+      if (!t.isVariableDeclaration(stmt)) continue;
+      for (const d of stmt.declarations) {
+        if (t.isObjectPattern(d.id) && t.isIdentifier(d.init) && scope.propsNames.has(d.init.name)) {
+          bindPattern(d.id);
+        }
+      }
+    }
+  }
+  return scope;
+}
+
+function isOwnChildren(node: t.Node): boolean {
+  const scope = propsScope ?? {
+    childrenNames: new Set(["children"]),
+    propsNames: new Set(["props"]),
+  };
+  if (t.isIdentifier(node)) return scope.childrenNames.has(node.name);
+  if (
+    t.isMemberExpression(node) &&
+    !node.computed &&
+    t.isIdentifier(node.property) &&
+    node.property.name === "children"
+  ) {
+    const obj = node.object;
+    if (t.isIdentifier(obj)) return scope.propsNames.has(obj.name);
+    // this.props.children (class components)
+    return (
+      t.isMemberExpression(obj) &&
+      !obj.computed &&
+      t.isThisExpression(obj.object) &&
+      t.isIdentifier(obj.property) &&
+      obj.property.name === "props"
+    );
+  }
+  return false;
+}
+
 /** Recursive walker: any AST node → RenderNode (or null when no JSX). */
 export const walk: WalkFn = (node, source, file) => {
   if (!node) return null;
@@ -33,14 +110,8 @@ export const walk: WalkFn = (node, source, file) => {
     return { kind: "text", value: v, file, line: node.loc?.start.line ?? 0 };
   }
   if (t.isJSXExpressionContainer(node)) return walk(node.expression, source, file);
-  // `children` / `props.children` at a render position is the children slot.
-  if (
-    (t.isIdentifier(node) && node.name === "children") ||
-    (t.isMemberExpression(node) &&
-      !node.computed &&
-      t.isIdentifier(node.property) &&
-      node.property.name === "children")
-  ) {
+  // The component's own `children` prop at a render position is the children slot.
+  if (isOwnChildren(node)) {
     return { kind: "slot", name: "children", file, line: node.loc?.start.line ?? 0 };
   }
   if (t.isJSXSpreadChild(node)) {
@@ -115,10 +186,18 @@ function walkBlock(block: t.BlockStatement, source: string, file: string): Rende
   return walkStatements(block.body, source, file);
 }
 
-/** True when a statement always leaves the function (return/throw/guard call such as notFound()). */
+/** Calls that never return (Next.js navigation helpers). */
+const EXIT_CALLS = new Set(["notFound", "redirect", "permanentRedirect"]);
+
+/** True when a statement always leaves the function (return/throw, or a call to notFound/redirect/permanentRedirect). */
 function exitsFunction(stmt: t.Statement): boolean {
   if (t.isReturnStatement(stmt) || t.isThrowStatement(stmt)) return true;
-  if (t.isExpressionStatement(stmt)) return t.isCallExpression(stmt.expression);
+  if (t.isExpressionStatement(stmt)) {
+    const call = stmt.expression;
+    return (
+      t.isCallExpression(call) && t.isIdentifier(call.callee) && EXIT_CALLS.has(call.callee.name)
+    );
+  }
   if (t.isBlockStatement(stmt)) {
     const last = stmt.body[stmt.body.length - 1];
     return last !== undefined && exitsFunction(last);
@@ -141,7 +220,7 @@ function walkStatements(
       if (!stmt.alternate && exitsFunction(stmt.consequent)) {
         elseWalk = walkStatements(stmts.slice(i + 1), source, file);
       }
-      if (!thenWalk && !elseWalk) return null;
+      if (!thenWalk && !elseWalk) continue; // no JSX on either path; keep scanning later statements
       return {
         kind: "branch",
         condition: sliceSource(source, stmt.test),
@@ -226,7 +305,14 @@ function stringifyJsxName(name: t.JSXOpeningElement["name"]): string {
  * RenderNode. Always returns a node; emits `kind: "error"` if no JSX was found.
  */
 export function walkRenderFlow(node: t.Node, source: string, file: string): RenderNode {
-  const result = walk(node, source, file);
+  const previous = propsScope;
+  propsScope = collectPropsScope(node);
+  let result: RenderNode | null;
+  try {
+    result = walk(node, source, file);
+  } finally {
+    propsScope = previous;
+  }
   if (result) return result;
   return {
     kind: "error",

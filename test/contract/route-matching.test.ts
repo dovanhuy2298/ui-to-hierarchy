@@ -52,6 +52,15 @@ describe("route matching (ticket 06)", () => {
     expect(w).toMatch(/\(b\)[\\/]team[\\/]page\.tsx/);
   });
 
+  it("returns the direct page plus an ambiguity warning naming a root-group page", async () => {
+    const env = await hierarchy("ambiguous-root", "/");
+    expect(count(env, "DirectHome")).toBe(1);
+    expect(count(env, "MarketingHome")).toBe(0);
+    const w = env.warnings.join("|");
+    expect(w).toMatch(/ambiguous route/i);
+    expect(w).toMatch(/\(marketing\)[\\/]page\.tsx/);
+  });
+
   it("lists nearby candidate routes when a route is not matched", async () => {
     const env = await hierarchy("ambiguous", "/team/x/y");
     const w = env.warnings.join("|");

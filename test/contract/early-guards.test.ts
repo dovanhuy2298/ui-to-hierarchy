@@ -51,6 +51,12 @@ describe("early guards keep the JSX that follows", () => {
     ]);
   });
 
+  it("does not treat a non-exit call (`if (x) track();`) as a guard", async () => {
+    const env = await hierarchy("guard-nonexit");
+    expect(findComponents(env.tree, "Hero")).toHaveLength(1);
+    expect(branches(env.tree)).toHaveLength(0);
+  });
+
   it("warns when the function never reaches JSX (guard only)", async () => {
     const env = await hierarchy("guard-only");
     expect(env.warnings.join(" | ")).toMatch(/no JSX/i);

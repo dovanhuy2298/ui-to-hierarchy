@@ -26,6 +26,26 @@ describe("client/server directives and text nodes", () => {
     expect(line("Plain")).not.toMatch(/client|server/);
   });
 
+  it("shows the declaring file's directive on a locally declared component", async () => {
+    const p = await openProject("directive-local");
+    try {
+      const env = await p.callEnvelope("get_full_hierarchy", { route: "/local" });
+      expect(findComponents(env.tree, "Hero")[0]?.directive).toBe("use client");
+    } finally {
+      await p.close();
+    }
+  });
+
+  it("shows the loaded file's directive on a lazy component", async () => {
+    const p = await openProject("directive-local");
+    try {
+      const env = await p.callEnvelope("get_full_hierarchy", { route: "/lazy" });
+      expect(findComponents(env.tree, "Chart")[0]?.directive).toBe("use client");
+    } finally {
+      await p.close();
+    }
+  });
+
   it("escapes quotes so text nodes are not rendered as \"\"\"\"", async () => {
     const md = await project.callMarkdown("get_full_hierarchy", { route: "/" });
     expect(md).toContain('"\\"Hi\\""');
